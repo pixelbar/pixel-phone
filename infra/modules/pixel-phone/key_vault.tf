@@ -10,7 +10,7 @@ resource "azurerm_key_vault" "this" {
   public_network_access_enabled = true
 
   # Container Apps reads secrets over the platform network. Secret values are
-  # written by just secrets-push and never land in Terraform state.
+  # written by the config and secrets sync commands.
   network_acls {
     default_action = "Allow"
     bypass         = "AzureServices"

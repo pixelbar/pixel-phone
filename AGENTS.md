@@ -29,7 +29,9 @@ just simulate-call    # a whole call against fakes; --help for the scenarios
 just check            # lint + typecheck + tests with coverage thresholds; must pass before you call a change done
 just test             # tests only
 just fmt              # auto-format (Biome, and Terraform if `terraform` is on PATH)
-just pull <env>       # an env's terraform.tfvars and app secrets from Key Vault (maintainers; needs az login)
+just pull <env>       # an env's infrastructure tfvars and app credentials from Key Vault
+just config-pull <env> # import the deployed app settings into .env.<env>
+just config-push <env> # validate and apply .env.<env> to the hosted app
 just check-changelog  # fail if this branch does not change CHANGELOG.md vs origin/main
 just changelog-merge  # in a stopped merge/rebase: keep both sides' CHANGELOG [Unreleased] entries when safe
 just bump             # cut [Unreleased] into a dated version and bump package.json

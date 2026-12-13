@@ -68,7 +68,7 @@ resource "azurerm_role_assignment" "pixel_queue_processor" {
 # object_id instead would hand these roles to whoever applied last and take them
 # from everyone else.
 
-# just secrets-push writes the app's secrets.
+# The config and secrets sync commands write the app's credentials.
 resource "azurerm_role_assignment" "maintainer_kv_admin" {
   for_each = var.maintainer_principal_ids
 

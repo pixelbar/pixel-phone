@@ -45,28 +45,44 @@ It takes only a full commit SHA or a `vX.Y.Z` tag (`:main` and `:dev` move with 
 
 A rollback isn't recorded anywhere but Azure: say so in the team chat, and fix forward with a new release. dev is the same with `just rollback dev <sha>`.
 
-## Secrets
+## Application settings
 
-Secrets live in each environment's Key Vault (`pixel-phone-dev-kv`, `pixel-phone-prod-kv`). [`infra/secrets.manifest.yaml`](../infra/secrets.manifest.yaml) is the list. Only `just secrets-push` writes them; Terraform only references them, so no value ever reaches Terraform state.
+Use `.env` for `just dev`, `.env.dev` for Azure dev, and `.env.prod` for Azure prod. The [configuration table](architecture.md#configuration) lists the settings and their defaults. For a new environment, copy `.env.example` and set `PIXEL_PHONE_ENV` to the target.
 
-| Key Vault name | Environment variable | Feature | What it is |
-| --- | --- | --- | --- |
-| `telnyx-api-key` | `TELNYX_API_KEY` | `telnyx` | Telnyx API key for Call Control commands |
-| `telnyx-public-key` | `TELNYX_PUBLIC_KEY` | `telnyx` | The Telnyx account's Ed25519 public key (Mission Control → Keys & Credentials → Public Key) |
-| `home-assistant-token` | `HOME_ASSISTANT_TOKEN` | `home-assistant` | Long-lived token of a non-admin Home Assistant user |
-| `api-keys-yaml` | `API_KEYS_YAML` | `accept-api` | The accept API's callers, a YAML list of `id` and `key` |
-| `sentry-dsn` | `SENTRY_DSN` | `sentry` | The Sentry project's DSN |
+1. For an existing environment, run `just config-pull dev`. It copies the Container App settings and their active Key Vault credentials to `.env.dev` after confirmation. It leaves local-only entries in the file, including edits for features you haven't enabled yet.
+2. Edit `.env.dev`. Omit a key to leave its running setting alone. Use an empty assignment such as `SENTRY_DSN=` to remove a setting and return to the default or disable the feature. Set or clear the Telnyx pair and the Home Assistant group together.
+3. Run `just config-push dev`. It validates the effective settings, shows the names that change and asks before writing. It writes any new credentials to Key Vault and updates the Container App environment in one revision change. For credential-only changes, `just restart dev` picks up the new values immediately.
 
-To set or change one:
+Use the corresponding commands and file for prod. Prod pushes require `PIXEL_PHONE_ENV=prod` in `.env.prod` and ask you to type `prod`. The commands need `az login`, Key Vault access and permission to read the Container App. Pushing app settings also needs permission to update the Container App.
 
-1. Put the value in `.env.dev` (or `.env.prod`), with `PIXEL_PHONE_ENV=dev` (or `prod`) in the same file.
-2. `just secrets-push dev`: shows which secrets change (never the values) and asks first. It never deletes.
-3. If the secret's feature is off, turn it on in `infra/envs/dev/terraform.tfvars` ([Terraform settings](#terraform-settings)), `just push dev` and `just tf-apply dev`. Turning a feature on before its secrets exist stops new revisions from starting.
-4. Otherwise `just restart dev`: the Container App reads secrets when a revision starts.
+### Moving off app settings in tfvars
 
-`just secrets-pull dev` goes the other way, after showing what changes. `just pull dev` and `just push dev` do the same and also sync the Terraform settings. `just validate-secrets` checks the manifest.
+Terraform preserves the settings already on the Container App. Run `just pull <env>` first if you need the shared `terraform.tfvars`, then `just config-pull <env>` to capture the deployed settings. Check for any pending changes in your local files. Transfer values you still intend to deploy into `.env.<env>`, then remove the old app keys from `terraform.tfvars` and share the cleaned infrastructure file with `just push <env>`.
 
-**prod never gets dev's values.** `.env.prod` is its own file, and `just secrets-push prod` refuses a file that says `PIXEL_PHONE_ENV=dev`. Prod pushes always ask you to type `prod`.
+| Old Terraform key | App setting |
+| --- | --- |
+| `telnyx_enabled` | `TELNYX_API_KEY` and `TELNYX_PUBLIC_KEY` |
+| `accept_api_enabled` | `API_KEYS_YAML` |
+| `sentry_enabled` | `SENTRY_DSN` |
+| `home_assistant_url`, `home_assistant_ringing_entity` | `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_RINGING_ENTITY` and `HOME_ASSISTANT_TOKEN` |
+| `recording_accepted`, `recording_closed` | `RECORDING_ACCEPTED`, `RECORDING_CLOSED` |
+| `closed_message_limit` | `CLOSED_MESSAGE_LIMIT` |
+
+`just pull` also retrieves credentials staged in Key Vault. Review those entries before a `config-push`, since a nonempty credential in the file can enable its feature.
+
+### Secrets
+
+The Container App gets credentials from Key Vault using its managed identity. [The manifest](../infra/secrets.manifest.yaml) lists their names. Clearing a credential in the app detaches its environment variable and retains the Key Vault value for rotation or a later re-enable.
+
+| Key Vault name | Environment variable | What it is |
+| --- | --- | --- |
+| `telnyx-api-key` | `TELNYX_API_KEY` | Telnyx API key for Call Control commands |
+| `telnyx-public-key` | `TELNYX_PUBLIC_KEY` | The Telnyx account's Ed25519 public key (Mission Control → Keys & Credentials → Public Key) |
+| `home-assistant-token` | `HOME_ASSISTANT_TOKEN` | Long-lived token of a non-admin Home Assistant user |
+| `api-keys-yaml` | `API_KEYS_YAML` | The accept API's callers, a YAML list of `id` and `key` |
+| `sentry-dsn` | `SENTRY_DSN` | The Sentry project's DSN |
+
+`just secrets-pull <env>` and `just secrets-push <env>` sync credentials with Key Vault for rotation or staging. `just validate-secrets` checks the manifest.
 
 ### Rotating a secret
 
@@ -82,11 +98,9 @@ Each one the same way: put the new value in `.env.<env>`, `just secrets-push <en
 
 A leaked value: rotate it at once, even in opening hours. The doorbell keeps working through a Telnyx or Home Assistant rotation, because a failure there only means the call rings out.
 
-### Terraform settings
+## Terraform settings
 
-Each environment is applied with its `infra/envs/<env>/terraform.tfvars`: feature switches, `home_assistant_url`, `recording_accepted`, `pixel_principal_id`, the maintainers, prod's `custom_domains`. It is gitignored. Every maintainer gets the same copy from the Key Vault secret `terraform-tfvars` (the manifest's `tooling` group), as Pixel does ([ADR 0012](adr/0012-tfvars-in-key-vault.md)).
-
-`closed_message_limit` sets the closed-recording budget for the environment. It defaults to 10 attempts per rolling 24 hours. Use 0 to disable reservations, and use `CLOSED_MESSAGE_LIMIT` for local runs. The budget is available for future closed-recording playback.
+Each environment is applied with its `infra/envs/<env>/terraform.tfvars`: `pixel_principal_id`, maintainer role assignments and prod's `custom_domains`. It is gitignored. Every maintainer gets the same copy from the Key Vault secret `terraform-tfvars` (the manifest's `tooling` group), as Pixel does ([ADR 0012](adr/0012-tfvars-in-key-vault.md)).
 
 | | Local | Shared through | Diff shown |
 | --- | --- | --- | --- |
@@ -146,7 +160,7 @@ Every request to `/webhooks/telnyx` must carry a valid Ed25519 signature (`telny
 | `telnyx.webhook_duplicate` | Telnyx sent an event ID again; acknowledged, not handled twice |
 | `telnyx.webhook_rejected` (`reason`) | 401. `bad_signature`: wrong `TELNYX_PUBLIC_KEY`, or not Telnyx. `stale_timestamp`: replay, or the clock is off. `missing_headers`: not Telnyx |
 | `telnyx.webhook_ignored` (debug) | A Telnyx event type we don't act on |
-| `telnyx.webhook_unconfigured` | 503: Telnyx isn't configured (`telnyx_enabled` off) |
+| `telnyx.webhook_unconfigured` | 503: `TELNYX_API_KEY` and `TELNYX_PUBLIC_KEY` are unset |
 
 **Every webhook is rejected with `bad_signature`:** the public key in Key Vault doesn't match the account. Copy it again from **Keys & Credentials → Public Key**, `just secrets-push dev`, `just restart dev`.
 
@@ -167,7 +181,7 @@ What has to be in place, once:
 | The app is deployed | `just deploy dev` (or **Deploy dev** for a branch) | `curl https://<dev url>/version` shows the commit |
 | Telnyx points at dev | `just telnyx-sync dev` | `just telnyx-sync dev --check` passes |
 | A recording | `just media push dev media/placeholder-accepted.wav --name accepted.wav` | `just media list dev` |
-| An accept key | `just api-key home-assistant` → `API_KEYS_YAML` in `.env.dev` → `just secrets-push dev`; `accept_api_enabled = true` in the tfvars, `just push dev`; `just tf-apply dev` | `curl -X POST -H "Authorization: Bearer $KEY" https://<dev url>/api/v1/calls/current/accept` answers 404 |
+| An accept key | `just api-key home-assistant` → `API_KEYS_YAML` in `.env.dev` → `just config-push dev` | `curl -X POST -H "Authorization: Bearer $KEY" https://<dev url>/api/v1/calls/current/accept` answers 404 |
 | Home Assistant (optional) | [Connecting an environment](home-assistant.md#connecting-an-environment) | the `_dev` helper flips during a call |
 
 Then:
@@ -223,22 +237,24 @@ az storage entity query --account-name pixelphonedevst --auth-mode login -t Call
 
 ## Recordings
 
-The accept recording ("someone is on their way to let you in") plays after someone accepts ([ADR 0008](adr/0008-recordings-in-blob-storage.md)). It lives in the environment's private `media` container. `RECORDING_ACCEPTED` names the blob (`recording_accepted` in Terraform, default `accepted.mp3`). For each accepted call the app signs a read-only URL that lasts 15 minutes and hands it to Telnyx.
+The accept recording ("someone is on their way to let you in") plays after someone accepts ([ADR 0008](adr/0008-recordings-in-blob-storage.md)). It lives in the environment's private `media` container. `RECORDING_ACCEPTED` names the blob (default `accepted.mp3`). For each accepted call the app signs a read-only URL that lasts 15 minutes and hands it to Telnyx.
 
-To prepare the closed announcement, upload an MP3 or WAV to the same container. Set `recording_closed = "closed.mp3"` in the environment's `terraform.tfvars` or `RECORDING_CLOSED=closed.mp3` in the local `.env`, matching the uploaded filename. The closed recording still needs to be connected to the call flow.
+To prepare the closed announcement, upload an MP3 or WAV to the same container. Set `RECORDING_CLOSED=closed.mp3` in the matching env file and run `just config-push <env>` for a hosted environment. `CLOSED_MESSAGE_LIMIT` controls its budget and defaults to 10 attempts per rolling 24 hours. Use 0 to disable reservations. The closed recording still needs to be connected to the call flow.
 
 | Command | What it does |
 | --- | --- |
 | `just media push dev <file> --name accepted.mp3` | Uploads (or replaces) a recording, after checking it's MP3 or WAV and the name's extension matches. Prod asks first |
 | `just media list dev` | Lists the recordings |
 
-Changing a recording needs **no deploy**: the next accepted call plays the new file. Changing its *name* is a Terraform setting (`recording_accepted` in the tfvars, [Terraform settings](#terraform-settings)): `just push`, then `just tf-apply`.
+Changing a recording needs **no deploy**: the next accepted call plays the new file. To change its name, set `RECORDING_ACCEPTED` in `.env.<env>` and run `just config-push <env>`.
 
 **dev** plays the committed test recording, [`media/placeholder-accepted.wav`](../media/placeholder-accepted.wav) (a synthetic voice saying it's a test):
 
 ```sh
 just media push dev media/placeholder-accepted.wav --name accepted.wav
 ```
+
+Set `RECORDING_ACCEPTED=accepted.wav` in `.env.dev` and run `just config-push dev`.
 
 **At startup** the app checks the accept recording and any configured closed recording. A missing file produces a `media.failed` log and a Sentry report when Sentry is enabled. The app still starts. If the accept recording is missing, a call can still be accepted and the caller hears silence before hangup.
 
@@ -257,7 +273,7 @@ az storage blob generate-sas --account-name pixelphonedevst --container-name med
 
 1. `just api-key home-assistant` prints a line like `- { id: home-assistant, key: … }`. It writes nothing.
 2. Add the line to `API_KEYS_YAML` in `.env.dev`, keeping the other callers' lines. As one line: `API_KEYS_YAML='[{ id: home-assistant, key: … }, { id: pixel, key: … }]'`.
-3. `just secrets-push dev`. The first time, also set `accept_api_enabled = true` in `infra/envs/dev/terraform.tfvars`, `just push dev` and `just tf-apply dev`; otherwise `just restart dev`.
+3. Run `just config-push dev` to enable the accept API the first time. For a key change on an enabled API, run `just secrets-push dev` and `just restart dev`.
 4. Give the key to the caller: Home Assistant's `secrets.yaml`, or Pixel's Key Vault. Never in chat or an issue.
 
 **Rotating:** make a new key for the same id, replace its line, push, restart, then update the caller. The old key stops working at the restart.

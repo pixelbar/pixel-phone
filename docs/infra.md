@@ -63,6 +63,10 @@ Maintainers are listed by name in each environment's `maintainer_principal_ids` 
 
 The Container App is created from `container_image`, then Terraform ignores the image. Deploys swap it with `az containerapp update` ([ADR 0003](adr/0003-container-apps.md)). dev was created with a placeholder (`traefik/whoami`, told to listen on port 3000) and has run pixel-phone since the first deploy (#6). prod is created from `:main`; after that only the Release workflow (or `just rollback prod`) changes its image.
 
+## Container configuration
+
+Terraform seeds the container's environment name, listening port, managed identity and storage names at creation. `just config-push <env>` updates the app settings and Key Vault references. Terraform preserves the environment list and references on existing apps, including during infrastructure applies. If a change to an infrastructure resource changes a value in that list, update the corresponding Container App environment setting as part of the infrastructure change. After replacing a Container App, restore its app settings with `just config-push <env>`. See [Application settings](runbook.md#application-settings).
+
 ## Custom domains
 
 `custom_domains` binds a hostname with a free managed certificate (prod: `phone.pixelbar.nl`). DNS is outside Azure, so its CNAME and `asuid` TXT records are made by hand before the hostname is listed ([`infra/envs/prod/README.md`](../infra/envs/prod/README.md)). [`domain.tf`](../infra/modules/pixel-phone/domain.tf) attaches the hostname, issues the certificate and binds it in one apply, through `hostname.sh` as spacestate does, so that apply needs the az CLI.

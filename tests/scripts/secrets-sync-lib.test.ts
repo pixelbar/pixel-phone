@@ -34,7 +34,6 @@ const entry = (vault: string, env: string): AppSecret => ({
 	vault,
 	group: "app",
 	env,
-	feature: "telnyx",
 	description: "test",
 });
 const TFVARS: ToolingSecret = { vault: "terraform-tfvars", group: "tooling", description: "test" };
@@ -140,8 +139,8 @@ describe("env files", () => {
 		expect(envValue("A", "plain-value_1")).toBe("plain-value_1");
 		expect(envValue("A", "has space")).toBe("'has space'");
 		expect(envValue("A", "it's")).toBe(`"it's"`);
-		expect(() => envValue("A", "two\nlines")).toThrow(/by hand/);
-		expect(() => envValue("A", `it's "both"`)).toThrow(/by hand/);
+		expect(envValue("A", "two\nlines")).toBe("'two\nlines'");
+		expect(() => envValue("A", `it's "both" with \``)).toThrow(/by hand/);
 	});
 
 	it("replaces keys in place, drops later duplicates and appends new ones", () => {
@@ -157,6 +156,13 @@ describe("env files", () => {
 			"# comment\nTELNYX_API_KEY=new\nOTHER=1\nSENTRY_DSN=https://x@example.invalid/1\n",
 		);
 		expect(setEnvValues("", new Map([["A", "1"]]))).toBe("A=1\n");
+	});
+
+	it("replaces a multiline assignment while leaving other values intact", () => {
+		const before =
+			"API_KEYS_YAML='- id: pixel\n  key: old'\n# Keep this\nSENTRY_DSN=https://example.test/1\n";
+		const after = setEnvValues(before, new Map([["API_KEYS_YAML", "- id: pixel\n  key: fake"]]));
+		expect(after).toBe(before.replace("key: old", "key: fake"));
 	});
 
 	it("starts a new file that says which environment it's for", () => {

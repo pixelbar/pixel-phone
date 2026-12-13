@@ -23,35 +23,20 @@ resource "azurerm_container_app" "this" {
   revision_mode                = "Single"
   max_inactive_revisions       = 3
 
-  # Deploys own the running image (az containerapp update, ADR 0003).
-  # var.container_image only seeds the first create.
+  # Seed the image and infrastructure environment at creation. Deploys own the
+  # running image, and config-push owns changes to the env list and Key Vault
+  # references (ADR 0013). Preserve the whole lists on an existing app.
   lifecycle {
-    ignore_changes = [template[0].container[0].image]
-
-    precondition {
-      condition     = var.environment != "dev" || var.home_assistant_ringing_entity == null || endswith(coalesce(var.home_assistant_ringing_entity, "_dev"), "_dev")
-      error_message = "dev must flip a _dev helper, never the real siren's (ADR 0005)."
-    }
-
-    precondition {
-      condition     = var.environment != "prod" || !endswith(coalesce(var.home_assistant_ringing_entity, "unset"), "_dev")
-      error_message = "prod must flip the real ringing helper, not dev's _dev one."
-    }
+    ignore_changes = [
+      template[0].container[0].image,
+      template[0].container[0].env,
+      secret,
+    ]
   }
 
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.app.id]
-  }
-
-  # Key Vault references, read with the app's identity when a revision starts.
-  dynamic "secret" {
-    for_each = local.key_vault_secret_ids
-    content {
-      name                = secret.key
-      key_vault_secret_id = secret.value
-      identity            = azurerm_user_assigned_identity.app.id
-    }
   }
 
   template {
@@ -104,18 +89,10 @@ resource "azurerm_container_app" "this" {
       }
 
       dynamic "env" {
-        for_each = local.app_plain_env
+        for_each = local.infrastructure_env
         content {
           name  = env.key
           value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.app_secret_env
-        content {
-          name        = env.key
-          secret_name = env.value
         }
       }
     }

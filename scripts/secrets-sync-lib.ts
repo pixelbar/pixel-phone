@@ -7,7 +7,7 @@
  */
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { ENVS, type Target } from "./envs.ts";
+import { ENVS, SUBSCRIPTION, type Target } from "./envs.ts";
 import type { SecretEntry, SecretsManifest } from "./secrets-manifest.ts";
 
 export type Values = ReadonlyMap<string, string>;
@@ -65,7 +65,9 @@ export function localValues(
 	const out = new Map<string, string>();
 	for (const entry of entries) {
 		const value = entry.group === "app" ? env[entry.env] : files.get(entry.vault);
-		if (value !== undefined && value !== "") out.set(entry.vault, value);
+		if (value !== undefined && (entry.group === "app" ? value.trim() : value) !== "") {
+			out.set(entry.vault, value);
+		}
 	}
 	return out;
 }
@@ -140,43 +142,43 @@ const PLAIN = /^[A-Za-z0-9_\-.:/+=@,~%]*$/;
 /** A value as it goes into an env file, quoted only when it has to be. */
 export function envValue(key: string, value: string): string {
 	if (PLAIN.test(value)) return value;
-	if (!/[\n\r]/.test(value)) {
-		if (!value.includes("'")) return `'${value}'`;
-		// Double quotes expand escapes like \n, so only when there's no backslash.
-		if (!value.includes('"') && !value.includes("\\")) return `"${value}"`;
+	for (const quote of ["'", '"', "`"]) {
+		if (value.includes(quote)) continue;
+		const quoted = `${quote}${value}${quote}`;
+		if (parseEnv(`${key}=${quoted}`)[key] === value) return quoted;
 	}
 	throw new Error(`${key} can't be written to an env file safely. Set it by hand.`);
 }
 
-const assignment = (key: string) => new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`);
+// Match a complete assignment so replacing a quoted YAML value consumes continuation lines.
+const assignment =
+	/^[^\S\r\n]*(?:export[^\S\r\n]+)?([A-Za-z_][A-Za-z0-9_]*)[^\S\r\n]*=[^\S\r\n]*(?:"[^"]*"|'[^']*'|`[^`]*`|[^\r\n]*)[^\r\n]*(?:\r?\n|$)/gm;
 
 /**
- * Sets keys in an env file's text, keeping every other line (comments included) as it
- * is. An existing key is replaced where it is (later duplicates are dropped, since the
- * last one would win), and a new one goes at the end.
+ * Sets keys in an env file's text, keeping comments and other keys in place. Later
+ * duplicates are dropped so the new value wins. New keys go at the end.
  */
 export function setEnvValues(text: string, updates: ReadonlyMap<string, string>): string {
-	const lines = text === "" ? [] : text.replace(/\n$/, "").split("\n");
+	const written = new Set<string>();
+	let result = text.replace(assignment, (line, key: string) => {
+		const value = updates.get(key);
+		if (value === undefined) return line;
+		if (written.has(key)) return "";
+		written.add(key);
+		return `${key}=${envValue(key, value)}${line.endsWith("\r\n") ? "\r\n" : "\n"}`;
+	});
 	for (const [key, value] of updates) {
-		const line = `${key}=${envValue(key, value)}`;
-		const match = assignment(key);
-		const at = lines.findIndex((l) => match.test(l));
-		if (at === -1) {
-			lines.push(line);
-			continue;
-		}
-		lines[at] = line;
-		for (let i = lines.length - 1; i > at; i--) {
-			if (match.test(lines[i] ?? "")) lines.splice(i, 1);
-		}
+		if (written.has(key)) continue;
+		if (result && !result.endsWith("\n")) result += "\n";
+		result += `${key}=${envValue(key, value)}\n`;
 	}
-	return `${lines.join("\n")}\n`;
+	return result;
 }
 
 /** The env file to start from when a pull finds none. */
 export function newEnvFile(target: Target): string {
 	return [
-		`# ${ENVS[target].envFile}: written by just secrets-pull ${target}. Never commit it.`,
+		`# ${ENVS[target].envFile}: written by a config sync. Never commit it.`,
 		`PIXEL_PHONE_ENV=${target}`,
 		"",
 	].join("\n");
@@ -194,7 +196,7 @@ export function phoneEnvOf(envText: string | undefined): string | undefined {
 export function wrongEnvFile(target: Target, envText: string | undefined): string | undefined {
 	const declared = phoneEnvOf(envText);
 	if (declared === undefined || declared === target) return undefined;
-	return `${ENVS[target].envFile} says PIXEL_PHONE_ENV=${declared}, not ${target}. Refusing to push it to ${ENVS[target].vault}.`;
+	return `${ENVS[target].envFile} says PIXEL_PHONE_ENV=${declared}, not ${target}. Refusing to sync it with ${target}.`;
 }
 
 const AZ_QUIET = ["--only-show-errors"];
@@ -205,6 +207,8 @@ export function azShowArgs(target: Target, name: string): string[] {
 		"secret",
 		"show",
 		...AZ_QUIET,
+		"--subscription",
+		SUBSCRIPTION,
 		"--vault-name",
 		ENVS[target].vault,
 		"--name",
@@ -227,6 +231,8 @@ export function azSetArgs(
 		"secret",
 		"set",
 		...AZ_QUIET,
+		"--subscription",
+		SUBSCRIPTION,
 		"--vault-name",
 		ENVS[target].vault,
 		"--name",

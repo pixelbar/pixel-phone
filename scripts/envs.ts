@@ -20,7 +20,7 @@ export type PhoneEnv = {
 	app: string;
 	vault: string;
 	storageAccount: string;
-	/** The laptop env file holding this environment's secrets. */
+	/** The laptop env file holding this environment's app settings and secrets. */
 	envFile: string;
 	/** Changes here reach the real doorbell, so tools ask harder before writing. */
 	prod: boolean;

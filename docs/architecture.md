@@ -72,15 +72,16 @@ The `Calls` table holds the closed-recording budget in a separate partition. `CL
 | [0008](adr/0008-recordings-in-blob-storage.md) | Recordings in our own Blob container |
 | [0009](adr/0009-sentry-pino-and-phone-numbers.md) | Sentry and pino; phone numbers aren't treated as private |
 | [0010](adr/0010-terraform-bootstrap-and-oidc.md) | Terraform bootstrap and GitHub OIDC |
+| [0013](adr/0013-application-settings-in-dotenv.md) | Dotenv owns application settings and Terraform provisions Azure infrastructure |
 
 ## Configuration
 
-`src/config.ts` reads and validates the process environment. Terraform supplies those variables in Azure, and `just dev` loads them from `.env` locally. Defaults apply when a setting is unset.
+`src/config.ts` reads and validates the process environment. `just dev` reads `.env`. In Azure, `just config-push <env>` applies the settings in `.env.<env>` and wires credentials through Key Vault. Terraform sets the environment name, ingress port, managed identity and storage resource names when it creates the app. Defaults apply when a setting is unset.
 
 | Variable | Required | Description |
 | -------- | -------- | ----------- |
 | `PIXEL_PHONE_ENV` | no (`local`) | `local`, `dev` or `prod`. Terraform sets it |
-| `PORT` | no (`3000`) | HTTP port |
+| `PORT` | no (`3000`) | HTTP port. Terraform sets it to match Azure ingress and probes |
 | `LOG_LEVEL` | no (`info`) | pino level |
 | `PIXEL_PHONE_VERSION`, `PIXEL_PHONE_GIT_SHA` | no | Baked into the image; `/version` reports them |
 | `ACCEPT_WINDOW_SECONDS` | no (`15`) | How long after a call arrives it can still be accepted (5–120) |
