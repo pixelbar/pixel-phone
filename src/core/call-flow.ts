@@ -29,6 +29,7 @@ export type FailureArea = "telnyx" | "home-assistant" | "queue" | "media" | "sto
 export type FlowObserver = {
 	log(event: string, fields: Record<string, unknown>): void;
 	fail(area: FailureArea, error: unknown, fields: Record<string, unknown>): void;
+	incoming?(call: Call): Promise<void>;
 };
 
 export type CallFlowDeps = {
@@ -39,6 +40,7 @@ export type CallFlowDeps = {
 	publisher: EventPublisher;
 	media: Media;
 	recording: string;
+	closedRecording?: string;
 	observer: FlowObserver;
 	acceptWindowMs?: number;
 	/** The guard on each side effect, on top of the adapters' own limits. */
@@ -73,15 +75,17 @@ export class CallFlow implements TelephonyEventHandler {
 	/** A verified, de-duplicated Telnyx event. */
 	async handle(event: TelephonyEvent): Promise<void> {
 		switch (event.type) {
-			case "call.initiated":
+			case "call.initiated": {
 				if (event.direction === "outgoing") return;
-				await this.machine.incoming({
+				const transition = await this.machine.incoming({
 					callControlId: event.callControlId,
 					...(event.callSessionId ? { callSessionId: event.callSessionId } : {}),
 					...(event.from ? { from: event.from } : {}),
 					...(event.to ? { to: event.to } : {}),
 				});
+				if (transition) this.observeIncoming(transition.call);
 				return;
+			}
 			case "call.answered":
 				this.deps.observer.log("call.answered_by_telnyx", {
 					callControlId: event.callControlId,
@@ -102,7 +106,7 @@ export class CallFlow implements TelephonyEventHandler {
 		return this.machine.accept(target, acceptor);
 	}
 
-	/** On startup: recover calls a restart left behind, and check the recording exists. */
+	/** On startup, recover calls a restart left behind and check the configured recordings. */
 	async start(): Promise<void> {
 		try {
 			const recovered = await this.machine.recover();
@@ -112,17 +116,11 @@ export class CallFlow implements TelephonyEventHandler {
 		} catch (error) {
 			this.deps.observer.fail("storage", error, { during: "recovering calls" });
 		}
-		try {
-			if (!(await this.deps.media.exists(this.deps.recording))) {
-				this.deps.observer.fail(
-					"media",
-					new Error(`accept recording ${this.deps.recording} is missing`),
-					{ recording: this.deps.recording },
-				);
-			}
-		} catch (error) {
-			this.deps.observer.fail("media", error, { during: "checking the accept recording" });
-		}
+		const { recording, closedRecording } = this.deps;
+		await Promise.all([
+			this.checkRecording("accept", recording),
+			...(closedRecording ? [this.checkRecording("closed", closedRecording)] : []),
+		]);
 	}
 
 	/** Waits for side effects in flight. */
@@ -136,10 +134,40 @@ export class CallFlow implements TelephonyEventHandler {
 
 	// --- side effects -------------------------------------------------------------
 
+	private async checkRecording(kind: "accept" | "closed", recording: string): Promise<void> {
+		try {
+			if (!(await this.deps.media.exists(recording))) {
+				this.deps.observer.fail("media", new Error(`${kind} recording ${recording} is missing`), {
+					recording,
+				});
+			}
+		} catch (error) {
+			this.deps.observer.fail("media", error, {
+				recording,
+				during: `checking the ${kind} recording`,
+			});
+		}
+	}
+
 	private track<T>(promise: Promise<T>): Promise<T> {
 		this.pending.add(promise);
 		void promise.finally(() => this.pending.delete(promise)).catch(() => {});
 		return promise;
+	}
+
+	private observeIncoming(call: Call): void {
+		const { incoming } = this.deps.observer;
+		if (!incoming) return;
+		void this.track(
+			Promise.resolve()
+				.then(() => incoming(call))
+				.catch((error: unknown) =>
+					this.deps.observer.fail("call-flow", error, {
+						...fields(call),
+						during: "recording inbound call",
+					}),
+				),
+		);
 	}
 
 	private async sideEffects(t: Transition): Promise<void> {

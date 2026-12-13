@@ -10,6 +10,18 @@ variable "recording_accepted" {
   default     = "accepted.mp3"
 }
 
+variable "recording_closed" {
+  type        = string
+  description = "Optional closed announcement blob name in the media container."
+  default     = null
+}
+
+variable "closed_message_limit" {
+  type        = number
+  description = "Maximum automatic closed-message answer attempts per rolling 24 hours. Zero disables them."
+  default     = 10
+}
+
 variable "container_image" {
   type        = string
   description = "Seeds the first create only; deploys own the image afterwards (just deploy dev, Deploy dev)."

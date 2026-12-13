@@ -10,6 +10,8 @@ module "pixel_phone" {
   maintainer_principal_ids = var.maintainer_principal_ids
   purge_protection_enabled = false
   recording_accepted       = var.recording_accepted
+  recording_closed         = var.recording_closed
+  closed_message_limit     = var.closed_message_limit
 
   # Features: turn each on only after `just secrets-push dev` (infra/secrets.manifest.yaml).
   telnyx_enabled                = var.telnyx_enabled

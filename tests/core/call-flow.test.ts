@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryCallStore } from "../../src/adapters/memory/call-store.ts";
-import { CallFlow, type FailureArea } from "../../src/core/call-flow.ts";
+import { CallFlow, type FailureArea, type FlowObserver } from "../../src/core/call-flow.ts";
 import { CallGone, NoSuchCall, TelephonyFailed } from "../../src/core/errors.ts";
 import type { TelephonyEvent } from "../../src/core/telephony-events.ts";
 import { FakeClock, flush } from "../../src/testing/fake-clock.ts";
@@ -14,7 +14,13 @@ afterEach(() => {
 	for (const f of flows.splice(0)) f.stop();
 });
 
-function setup() {
+function setup({
+	incoming,
+	closedRecording,
+}: {
+	incoming?: FlowObserver["incoming"];
+	closedRecording?: string;
+} = {}) {
 	const clock = new FakeClock();
 	const store = new MemoryCallStore();
 	const telephony = new FakeTelephony();
@@ -31,9 +37,11 @@ function setup() {
 		publisher,
 		media,
 		recording: "accepted.mp3",
+		...(closedRecording ? { closedRecording } : {}),
 		observer: {
 			log: (event, fields) => logs.push({ event, fields }),
 			fail: (area, error, fields) => failures.push({ area, error, fields }),
+			...(incoming ? { incoming } : {}),
 		},
 	});
 	telephony.handler = flow;
@@ -79,6 +87,41 @@ function setup() {
 }
 
 describe("the call flow, end to end with fakes", () => {
+	it("observes each new inbound call including busy calls, without recounting duplicates", async () => {
+		const incoming = vi.fn<NonNullable<FlowObserver["incoming"]>>().mockResolvedValue(undefined);
+		const s = setup({ incoming });
+		await s.ring("v3:one");
+		await s.ring("v3:one");
+		await s.ring("v3:two");
+		await s.event("call.initiated", "v3:out", { direction: "outgoing" });
+		await s.settle();
+		expect(incoming).toHaveBeenCalledTimes(2);
+		expect(incoming).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({ callControlId: "v3:one", from: "+31201234567", status: "ringing" }),
+		);
+		expect(incoming).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({ callControlId: "v3:two", status: "busy" }),
+		);
+		expect(s.telephony.actions()).toEqual([]);
+	});
+
+	it("continues accepting calls when inbound metrics fail", async () => {
+		const s = setup({
+			incoming: async () => {
+				throw new Error("metric failed");
+			},
+		});
+		await s.ring();
+		await s.flow.accept("current", { via: "home-assistant" });
+		await s.settle();
+		expect(s.telephony.actions()).toEqual(["answer", "play"]);
+		expect(s.failures).toMatchObject([
+			{ area: "call-flow", fields: { during: "recording inbound call" } },
+		]);
+	});
+
 	it("accepted by the button: answer, play, ringer off, accepted; then hang up and ended", async () => {
 		const s = setup();
 		const callId = await s.ring();
@@ -332,5 +375,23 @@ describe("the call flow, end to end with fakes", () => {
 		const ok = setup();
 		await ok.flow.start();
 		expect(ok.failures).toEqual([]);
+	});
+
+	it("checks the closed recording at startup when configured", async () => {
+		const s = setup({ closedRecording: "closed.wav" });
+		await s.flow.start();
+		expect(s.failures).toMatchObject([
+			{
+				area: "media",
+				error: new Error("closed recording closed.wav is missing"),
+				fields: { recording: "closed.wav" },
+			},
+		]);
+
+		s.failures.length = 0;
+		s.media.names.add("closed.wav");
+		await s.flow.start();
+		expect(s.failures).toEqual([]);
+		expect(s.telephony.actions()).toEqual([]);
 	});
 });

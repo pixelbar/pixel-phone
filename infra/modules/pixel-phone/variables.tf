@@ -69,6 +69,29 @@ variable "recording_accepted" {
   default     = "accepted.mp3"
 }
 
+variable "recording_closed" {
+  type        = string
+  description = "RECORDING_CLOSED names an optional closed announcement blob in the media container."
+  default     = null
+
+  validation {
+    condition     = var.recording_closed == null || can(regex("^[A-Za-z0-9_.-]+\\.(mp3|wav)$", var.recording_closed))
+    error_message = "recording_closed must be an .mp3 or .wav blob name."
+  }
+}
+
+variable "closed_message_limit" {
+  type        = number
+  description = "CLOSED_MESSAGE_LIMIT: automatic closed-message answer attempts per rolling 24 hours."
+  default     = 10
+  nullable    = false
+
+  validation {
+    condition     = var.closed_message_limit >= 0 && var.closed_message_limit <= 250 && floor(var.closed_message_limit) == var.closed_message_limit
+    error_message = "closed_message_limit must be an integer from 0 to 250."
+  }
+}
+
 variable "custom_domains" {
   type        = set(string)
   description = "Hostnames to serve, each with a managed certificate (domain.tf). Add one only after its CNAME and asuid TXT records exist. Applying needs the az CLI."

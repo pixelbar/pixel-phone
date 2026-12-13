@@ -54,6 +54,10 @@ sequenceDiagram
     end
 ```
 
+## Closed-recording budget
+
+The `Calls` table holds the closed-recording budget in a separate partition. `CLOSED_MESSAGE_LIMIT` defaults to ten automatic answer attempts per rolling 24 hours across callers and replicas. The call must reserve a slot before answering, so a failed answer or a lost response still counts. The budget is available for future closed-recording playback. The doorbell's accept flow has no quota.
+
 ## Decisions
 
 | ADR | Decision |
@@ -71,7 +75,7 @@ sequenceDiagram
 
 ## Configuration
 
-Every setting is read in `src/config.ts`. This table grows as features land.
+`src/config.ts` reads and validates the process environment. Terraform supplies those variables in Azure, and `just dev` loads them from `.env` locally. Defaults apply when a setting is unset.
 
 | Variable | Required | Description |
 | -------- | -------- | ----------- |
@@ -80,6 +84,8 @@ Every setting is read in `src/config.ts`. This table grows as features land.
 | `LOG_LEVEL` | no (`info`) | pino level |
 | `PIXEL_PHONE_VERSION`, `PIXEL_PHONE_GIT_SHA` | no | Baked into the image; `/version` reports them |
 | `ACCEPT_WINDOW_SECONDS` | no (`15`) | How long after a call arrives it can still be accepted (5–120) |
+| `CLOSED_MESSAGE_LIMIT` | no (`10`) | Maximum automatic closed-recording answer attempts per rolling 24 hours (0–250). Zero disables reservations |
+| `SPACE_STATE_URL` | no (`https://spacestate.pixelbar.nl/api/v1/state`) | SpaceState API read for the inbound-call metric when Sentry is enabled |
 | `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY` | together | Telnyx Call Control. Without them the webhook answers 503 |
 | `HOME_ASSISTANT_URL`, `HOME_ASSISTANT_TOKEN`, `HOME_ASSISTANT_RINGING_ENTITY` | together | Home Assistant. Outside prod the entity must end in `_dev` |
 | `API_KEYS_YAML` | no | The accept API's callers |
@@ -89,3 +95,4 @@ Every setting is read in `src/config.ts`. This table grows as features land.
 | `AZURE_STORAGE_CONNECTION_STRING` | local only | `UseDevelopmentStorage=true` for Azurite (`just azurite`). Unset locally: state is kept in memory |
 | `PHONE_EVENTS_QUEUE`, `MEDIA_CONTAINER` | no | Queue and blob container names |
 | `RECORDING_ACCEPTED` | no (`accepted.mp3`) | The accept recording's blob name in the media container (`.mp3` or `.wav`) |
+| `RECORDING_CLOSED` | no | The closed announcement's blob name in the same container (`.mp3` or `.wav`). When set, startup checks that the blob exists |

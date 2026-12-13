@@ -56,7 +56,9 @@ locals {
       PHONE_EVENTS_QUEUE         = local.queue_name
       MEDIA_CONTAINER            = local.media_name
       RECORDING_ACCEPTED         = var.recording_accepted
+      CLOSED_MESSAGE_LIMIT       = tostring(var.closed_message_limit)
     },
+    var.recording_closed != null ? { RECORDING_CLOSED = var.recording_closed } : {},
     var.home_assistant_url != null ? { HOME_ASSISTANT_URL = var.home_assistant_url } : {},
     var.home_assistant_ringing_entity != null ? { HOME_ASSISTANT_RINGING_ENTITY = var.home_assistant_ringing_entity } : {},
     var.extra_env,
