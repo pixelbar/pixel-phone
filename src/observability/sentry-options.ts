@@ -38,5 +38,6 @@ export function sentryOptions(sentry: SentryConfig): Sentry.NodeOptions {
 		beforeSendSpan: (span) => scrubDeep(span),
 		beforeBreadcrumb: (breadcrumb) => scrubDeep(breadcrumb),
 		beforeSendLog: (log) => scrubDeep(log),
+		beforeSendMetric: (metric) => scrubDeep(metric),
 	};
 }

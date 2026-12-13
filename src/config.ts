@@ -13,6 +13,9 @@ export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace"] a
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const text = z.string().trim().min(1);
+const recordingName = z
+	.string()
+	.regex(/^[\w.-]+\.(mp3|wav)$/, { error: "must be a .mp3 or .wav blob name" });
 
 const schema = z.object({
 	PIXEL_PHONE_ENV: z.enum(ENVIRONMENTS).default("local"),
@@ -23,6 +26,11 @@ const schema = z.object({
 
 	// How long after a call arrives someone may still accept it (ADR 0004).
 	ACCEPT_WINDOW_SECONDS: z.coerce.number().int().min(5).max(120).default(15),
+	// Keep the full reservation window within one Azure Table string property.
+	CLOSED_MESSAGE_LIMIT: z.coerce.number().int().min(0).max(250).default(10),
+	SPACE_STATE_URL: z
+		.url({ protocol: /^https?$/ })
+		.default("https://spacestate.pixelbar.nl/api/v1/state"),
 
 	// Telnyx Call Control (secrets: telnyx-api-key, telnyx-public-key)
 	TELNYX_API_KEY: text.optional(),
@@ -53,11 +61,9 @@ const schema = z.object({
 	AZURE_STORAGE_CONNECTION_STRING: text.optional(),
 	PHONE_EVENTS_QUEUE: text.default("phone-events"),
 	MEDIA_CONTAINER: text.default("media"),
-	// The accept recording's blob in MEDIA_CONTAINER (ADR 0008). MP3 or WAV.
-	RECORDING_ACCEPTED: z
-		.string()
-		.regex(/^[\w.-]+\.(mp3|wav)$/, { error: "must be a .mp3 or .wav blob name" })
-		.default("accepted.mp3"),
+	// Recording blobs in MEDIA_CONTAINER (ADR 0008). MP3 or WAV.
+	RECORDING_ACCEPTED: recordingName.default("accepted.mp3"),
+	RECORDING_CLOSED: recordingName.optional(),
 });
 
 type Env = z.infer<typeof schema>;
@@ -77,7 +83,10 @@ export type Config = {
 	logLevel: LogLevel;
 	version: string;
 	acceptWindowSeconds: number;
+	closedMessageLimit: number;
+	spaceStateUrl: string;
 	recordingAccepted: string;
+	recordingClosed?: string;
 	gitSha?: string;
 	telnyx?: TelnyxConfig;
 	homeAssistant?: HomeAssistantConfig;
@@ -183,7 +192,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 		logLevel: data.LOG_LEVEL,
 		version: data.PIXEL_PHONE_VERSION,
 		acceptWindowSeconds: data.ACCEPT_WINDOW_SECONDS,
+		closedMessageLimit: data.CLOSED_MESSAGE_LIMIT,
+		spaceStateUrl: data.SPACE_STATE_URL,
 		recordingAccepted: data.RECORDING_ACCEPTED,
+		...(data.RECORDING_CLOSED ? { recordingClosed: data.RECORDING_CLOSED } : {}),
 		...(data.PIXEL_PHONE_GIT_SHA ? { gitSha: data.PIXEL_PHONE_GIT_SHA } : {}),
 		...(telnyx && data.TELNYX_API_KEY && data.TELNYX_PUBLIC_KEY
 			? {

@@ -26,9 +26,29 @@ describe("loadConfig", () => {
 			logLevel: "info",
 			version: "dev",
 			acceptWindowSeconds: 15,
+			closedMessageLimit: 10,
+			spaceStateUrl: "https://spacestate.pixelbar.nl/api/v1/state",
 			recordingAccepted: "accepted.mp3",
 			azure: { eventsQueue: "phone-events", mediaContainer: "media" },
 		});
+	});
+
+	it("allows an override or zero for the closed-message cap", () => {
+		expect(loadConfig({ CLOSED_MESSAGE_LIMIT: "20" }).closedMessageLimit).toBe(20);
+		expect(loadConfig({ CLOSED_MESSAGE_LIMIT: "0" }).closedMessageLimit).toBe(0);
+		for (const value of ["-1", "2.5", "251", "never"]) {
+			expect(problem({ CLOSED_MESSAGE_LIMIT: value })).toContain("CLOSED_MESSAGE_LIMIT");
+		}
+	});
+
+	it("loads an optional MP3 or WAV name for the closed recording", () => {
+		expect(loadConfig({ RECORDING_CLOSED: "" }).recordingClosed).toBeUndefined();
+		for (const name of ["closed.mp3", "outside-hours.wav"]) {
+			expect(loadConfig({ RECORDING_CLOSED: name }).recordingClosed).toBe(name);
+		}
+		for (const name of ["closed.ogg", "media/closed.mp3", "https://example.invalid/closed.mp3"]) {
+			expect(problem({ RECORDING_CLOSED: name })).toContain("RECORDING_CLOSED");
+		}
 	});
 
 	it("reads everything, treating empty values as unset", () => {

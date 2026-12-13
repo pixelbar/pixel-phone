@@ -8,6 +8,7 @@ import { BlobMedia, blobServiceClient, NoMedia } from "./adapters/media/blob-med
 import { MemoryCallStore } from "./adapters/memory/call-store.ts";
 import { MemorySeenEvents } from "./adapters/memory/seen-events.ts";
 import { LogPublisher, queueClient, StorageQueuePublisher } from "./adapters/queue/publisher.ts";
+import { readSpaceState } from "./adapters/spacestate/reader.ts";
 import { CALL_RETENTION_DAYS, CALLS_TABLE, TableCallStore } from "./adapters/storage/call-store.ts";
 import { type StorageTarget, tableClient } from "./adapters/storage/clients.ts";
 import { TableSeenEvents, WEBHOOK_EVENTS_TABLE } from "./adapters/storage/seen-events.ts";
@@ -15,11 +16,13 @@ import { TelnyxTelephony } from "./adapters/telnyx/telephony.ts";
 import { telnyxPublicKey } from "./adapters/telnyx/webhook.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { CallFlow } from "./core/call-flow.ts";
+import type { Call } from "./core/calls.ts";
 import { systemClock } from "./core/clock.ts";
 import { TelephonyFailed } from "./core/errors.ts";
 import type { Telephony } from "./core/telephony.ts";
 import { ApiKeys } from "./http/api-keys.ts";
 import { buildApp } from "./http/app.ts";
+import { recordInboundCall } from "./observability/call-metrics.ts";
 import { createLogger } from "./observability/logger.ts";
 import { createReporter } from "./observability/report.ts";
 
@@ -118,10 +121,18 @@ const flow = new CallFlow({
 	publisher,
 	media,
 	recording: config.recordingAccepted,
+	...(config.recordingClosed ? { closedRecording: config.recordingClosed } : {}),
 	acceptWindowMs: config.acceptWindowSeconds * 1000,
 	observer: {
 		log: (event, fields) => logger.info({ event, ...fields }, event),
 		fail: (area, error, fields) => report(area, error, fields),
+		...(config.sentry
+			? {
+					incoming: async (call: Call) => {
+						recordInboundCall(await readSpaceState(config.spaceStateUrl), call);
+					},
+				}
+			: {}),
 	},
 });
 

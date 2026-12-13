@@ -86,6 +86,8 @@ A leaked value: rotate it at once, even in opening hours. The doorbell keeps wor
 
 Each environment is applied with its `infra/envs/<env>/terraform.tfvars`: feature switches, `home_assistant_url`, `recording_accepted`, `pixel_principal_id`, the maintainers, prod's `custom_domains`. It is gitignored. Every maintainer gets the same copy from the Key Vault secret `terraform-tfvars` (the manifest's `tooling` group), as Pixel does ([ADR 0012](adr/0012-tfvars-in-key-vault.md)).
 
+`closed_message_limit` sets the closed-recording budget for the environment. It defaults to 10 attempts per rolling 24 hours. Use 0 to disable reservations, and use `CLOSED_MESSAGE_LIMIT` for local runs. The budget is available for future closed-recording playback.
+
 | | Local | Shared through | Diff shown |
 | --- | --- | --- | --- |
 | App secrets | `.env.<env>` | Key Vault, one secret each (the `app` group) | No, names and lengths only |
@@ -206,6 +208,12 @@ Each call is a row in the `Calls` table: partition = the UTC day, row = the call
 
 **OpenR's ring time per number** bounds how long anyone has to accept: if it is shorter than `ACCEPT_WINDOW_SECONDS` (15 s), OpenR gives up first. **Not measured yet.** To measure: call the dev number from OpenR (press the doorbell with only the dev number on its list), don't accept, and read the gap between `call.initiated` and `call.hangup` in the logs. Record it here.
 
+### Inbound call metrics
+
+When Sentry is enabled, `pixel_phone.inbound_calls` counts newly recorded incoming calls, including busy calls. In Sentry's Application Metrics, use **Sum** and group by `space.state` to see call volume while the space was `open` or `closed`. An unavailable state lookup counts as `unknown`.
+
+Group or filter by `caller.number` to investigate repeat callers. `destination.number` identifies the Telnyx number they dialed. Each attribute is omitted when Telnyx supplies no phone number for that field.
+
 ### Looking at calls
 
 ```sh
@@ -215,7 +223,9 @@ az storage entity query --account-name pixelphonedevst --auth-mode login -t Call
 
 ## Recordings
 
-The only recording is the accept recording ("someone is on their way to let you in"), played after someone accepts ([ADR 0008](adr/0008-recordings-in-blob-storage.md)). It lives in the environment's private `media` container; `RECORDING_ACCEPTED` names the blob (`recording_accepted` in Terraform, default `accepted.mp3`). For each accepted call the app signs a read-only URL that lasts 15 minutes and hands it to Telnyx. Nothing is public.
+The accept recording ("someone is on their way to let you in") plays after someone accepts ([ADR 0008](adr/0008-recordings-in-blob-storage.md)). It lives in the environment's private `media` container. `RECORDING_ACCEPTED` names the blob (`recording_accepted` in Terraform, default `accepted.mp3`). For each accepted call the app signs a read-only URL that lasts 15 minutes and hands it to Telnyx.
+
+To prepare the closed announcement, upload an MP3 or WAV to the same container. Set `recording_closed = "closed.mp3"` in the environment's `terraform.tfvars` or `RECORDING_CLOSED=closed.mp3` in the local `.env`, matching the uploaded filename. The closed recording still needs to be connected to the call flow.
 
 | Command | What it does |
 | --- | --- |
@@ -230,7 +240,7 @@ Changing a recording needs **no deploy**: the next accepted call plays the new f
 just media push dev media/placeholder-accepted.wav --name accepted.wav
 ```
 
-**At startup** the app checks the recording exists. If not, it logs `media.failed` ("accept recording … is missing") and reports it to Sentry, and still starts: a call can still be accepted, but the caller hears silence before we hang up.
+**At startup** the app checks the accept recording and any configured closed recording. A missing file produces a `media.failed` log and a Sentry report when Sentry is enabled. The app still starts. If the accept recording is missing, a call can still be accepted and the caller hears silence before hangup.
 
 Checking a URL by hand (needs the maintainer role, which can also sign):
 
