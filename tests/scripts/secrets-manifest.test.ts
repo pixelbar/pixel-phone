@@ -7,6 +7,8 @@ import {
 	parseSecretsManifest,
 	SecretsManifestError,
 } from "../../scripts/secrets-manifest.ts";
+import { stackVariables } from "../../scripts/secrets-sync-lib.ts";
+import { HOSTED_SETTINGS } from "../../src/config.ts";
 
 const read = (file: string) => readFileSync(file, "utf8");
 
@@ -83,16 +85,37 @@ describe("parseSecretsManifest", () => {
 	});
 });
 
-describe("infra/secrets.manifest.yaml agrees with everything that names a secret", () => {
+describe("hosted configuration agrees with its examples and infrastructure", () => {
 	const manifest = loadSecretsManifest();
+	const appKeys = [...HOSTED_SETTINGS, ...appSecrets(manifest).map((secret) => secret.env)];
 
 	it("is valid", () => {
 		expect(manifest.secrets.length).toBeGreaterThan(0);
 	});
 
-	it("lists every app secret's variable in .env.example", () => {
-		const example = parseEnv(read(".env.example").replace(/^# ([A-Z][A-Z_]+=)/gm, "$1"));
-		for (const secret of appSecrets(manifest)) expect(secret.env in example, secret.env).toBe(true);
+	it("lists every hosted app setting in .env.example and the configuration reference", () => {
+		const example = parseEnv(read(".env.example").replace(/^# ([A-Z][A-Z0-9_]+=)/gm, "$1"));
+		const reference = read("docs/architecture.md");
+		for (const key of appKeys) {
+			expect(example, key).toHaveProperty(key);
+			expect(reference, key).toContain(`\`${key}\``);
+		}
+	});
+
+	it("keeps app settings and credentials out of Terraform inputs and env wiring", () => {
+		const locals = read("infra/modules/pixel-phone/locals.tf");
+		const appInputs = [
+			...appKeys.map((key) => key.toLowerCase()),
+			"telnyx_enabled",
+			"accept_api_enabled",
+			"sentry_enabled",
+			"extra_env",
+		];
+		for (const key of appKeys) expect(locals, key).not.toMatch(new RegExp(`\\b${key}\\s*=`));
+		for (const dir of ["infra/envs/dev", "infra/envs/prod", "infra/modules/pixel-phone"]) {
+			const { all } = stackVariables(read(`${dir}/variables.tf`));
+			for (const key of appInputs) expect(all.has(key), `${dir}: ${key}`).toBe(false);
+		}
 	});
 
 	it("reads every app secret's variable in src/config.ts", () => {

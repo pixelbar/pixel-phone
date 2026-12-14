@@ -8,7 +8,9 @@ pixel-phone runs on Azure Container Apps in the Pixelbar subscription (`d150e252
 | [`infra/envs/dev`](../infra/envs/dev) | a maintainer, `just tf-apply dev` | one environment of [`modules/pixel-phone`](../infra/modules/pixel-phone) |
 | [`infra/envs/prod`](../infra/envs/prod) | a maintainer, `PIXEL_PHONE_APPLY_PROD=1 just tf-apply prod` | the same module, with `phone.pixelbar.nl` and Key Vault purge protection ([ADR 0011](adr/0011-releases-and-prod.md)) |
 
-CI validates every stack and plans dev on pull requests that touch `infra/` (`terraform.yml`). prod is planned by a maintainer (`just tf-plan prod`): Environment `prod` deploys from `main` only and needs an approval. Nothing applies from CI.
+CI validates every stack with `just tf-validate` and plans dev on Terraform changes. A maintainer plans prod with `just tf-plan prod`. CI plans are read-only.
+
+`just check` verifies that the app schema, `.env.example`, secrets manifest and docs agree, and that Terraform defines only the infrastructure environment variables. CI also runs these checks when those files change.
 
 ## One environment
 

@@ -55,6 +55,8 @@ Use `.env` for `just dev`, `.env.dev` for Azure dev, and `.env.prod` for Azure p
 
 Use the corresponding commands and file for prod. Prod pushes require `PIXEL_PHONE_ENV=prod` in `.env.prod` and ask you to type `prod`. The commands need `az login`, Key Vault access and permission to read the Container App. Pushing app settings also needs permission to update the Container App.
 
+After an app settings change, check `/healthz` and look for `process.started` in the new revision's logs. Use the relevant integration check below. On dev, [a real call](#testing-a-real-call-on-dev) exercises the webhook, ringing helper and accept API together.
+
 ### Moving off app settings in tfvars
 
 Terraform preserves the settings already on the Container App. Run `just pull <env>` first if you need the shared `terraform.tfvars`, then `just config-pull <env>` to capture the deployed settings. Check for any pending changes in your local files. Transfer values you still intend to deploy into `.env.<env>`, then remove the old app keys from `terraform.tfvars` and share the cleaned infrastructure file with `just push <env>`.

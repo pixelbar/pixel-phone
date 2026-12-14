@@ -1,11 +1,10 @@
 name: CI
 
 # just check and the Docker smoke build each run only when their inputs (lists
-# in .github/path-filters.yml) changed, via dorny/paths-filter. A markdown-only
-# PR skips them: skipped jobs never start a runner, and GitHub shows them as
-# passed. Fail closed: src/, lockfile, workflows, Dockerfile, justfile and
-# config/ still run the matching job; if the filter job fails, the expensive
-# jobs run.
+# in .github/path-filters.yml) changed, via dorny/paths-filter. Markdown
+# checked against the code, including the runbook, can trigger just check.
+# Skipped jobs never start a runner, and GitHub shows them as passed.
+# If the filter job fails, both jobs run.
 
 on:
   pull_request:
