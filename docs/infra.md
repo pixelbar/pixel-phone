@@ -8,7 +8,9 @@ pixel-phone runs on Azure Container Apps in the Pixelbar subscription (`d150e252
 | [`infra/envs/dev`](../infra/envs/dev) | a maintainer, `just tf-apply dev` | one environment of [`modules/pixel-phone`](../infra/modules/pixel-phone) |
 | [`infra/envs/prod`](../infra/envs/prod) | a maintainer, `PIXEL_PHONE_APPLY_PROD=1 just tf-apply prod` | the same module, with `phone.pixelbar.nl` and Key Vault purge protection ([ADR 0011](adr/0011-releases-and-prod.md)) |
 
-CI validates every stack and plans dev on pull requests that touch `infra/` (`terraform.yml`). prod is planned by a maintainer (`just tf-plan prod`): Environment `prod` deploys from `main` only and needs an approval. Nothing applies from CI.
+CI validates every stack with `just tf-validate` and plans dev on Terraform changes. A maintainer plans prod with `just tf-plan prod`. CI plans are read-only.
+
+`just check` verifies that the app schema, `.env.example`, secrets manifest and docs agree, and that Terraform defines only the infrastructure environment variables. CI also runs these checks when those files change.
 
 ## One environment
 
@@ -62,6 +64,10 @@ Maintainers are listed by name in each environment's `maintainer_principal_ids` 
 ## Images
 
 The Container App is created from `container_image`, then Terraform ignores the image. Deploys swap it with `az containerapp update` ([ADR 0003](adr/0003-container-apps.md)). dev was created with a placeholder (`traefik/whoami`, told to listen on port 3000) and has run pixel-phone since the first deploy (#6). prod is created from `:main`; after that only the Release workflow (or `just rollback prod`) changes its image.
+
+## Container configuration
+
+Terraform seeds the container's environment name, listening port, managed identity and storage names at creation. `just config-push <env>` updates the app settings and Key Vault references. Terraform preserves the environment list and references on existing apps, including during infrastructure applies. If a change to an infrastructure resource changes a value in that list, update the corresponding Container App environment setting as part of the infrastructure change. After replacing a Container App, restore its app settings with `just config-push <env>`. See [Application settings](runbook.md#application-settings).
 
 ## Custom domains
 

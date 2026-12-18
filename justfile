@@ -178,6 +178,16 @@ events-schema:
 validate-secrets:
     pnpm exec tsx scripts/validate-secrets.ts
 
+# Pull the running app settings and their active secrets into .env.<env>.
+[group('config')]
+config-pull env:
+    @node --import tsx scripts/secrets-sync.ts pull {{env}} --config
+
+# Apply .env.<env> to Key Vault and the Container App after showing what changes.
+[group('config')]
+config-push env *args:
+    @node --import tsx scripts/secrets-sync.ts push {{env}} --config {{args}}
+
 # Pull an env's settings and secrets from Key Vault: terraform.tfvars into infra/envs/<env>
 # and app secrets into .env.<env>. Shows what changes (the tfvars as a diff, secrets by
 # length only) and asks first. Needs az login. See docs/runbook.md#terraform-settings.

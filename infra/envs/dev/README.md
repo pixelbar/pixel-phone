@@ -12,4 +12,4 @@ Settings live in `terraform.tfvars` (gitignored), shared through Key Vault with 
 
 The Container App is created with a placeholder image that answers on port 3000. After the first create, deploys own the image (`just deploy dev`, the Deploy dev workflow) and Terraform ignores it.
 
-dev never touches the real siren: its Home Assistant entity is `input_boolean.pixel_phone_ringing_dev`.
+Set `HOME_ASSISTANT_RINGING_ENTITY=input_boolean.pixel_phone_ringing_dev` in `.env.dev` when connecting dev to Home Assistant. Apply the app settings with `just config-push dev`.

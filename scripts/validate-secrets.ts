@@ -2,12 +2,12 @@
 import { loadSecretsManifest, SecretsManifestError } from "./secrets-manifest.ts";
 
 try {
-	const { secrets, features } = loadSecretsManifest();
+	const { secrets } = loadSecretsManifest();
 	for (const s of secrets) {
-		const [env, feature] = s.group === "app" ? [s.env, s.feature] : ["(file)", "tooling"];
-		process.stdout.write(`${s.vault.padEnd(22)} ${env.padEnd(22)} ${feature}\n`);
+		const env = s.group === "app" ? s.env : "(file)";
+		process.stdout.write(`${s.vault.padEnd(22)} ${env.padEnd(22)} ${s.group}\n`);
 	}
-	process.stdout.write(`${secrets.length} secrets, ${Object.keys(features).length} features.\n`);
+	process.stdout.write(`${secrets.length} secrets.\n`);
 } catch (error) {
 	if (error instanceof SecretsManifestError) {
 		process.stderr.write(`${error.message}\n`);

@@ -17,12 +17,10 @@ const recordingName = z
 	.string()
 	.regex(/^[\w.-]+\.(mp3|wav)$/, { error: "must be a .mp3 or .wav blob name" });
 
-const schema = z.object({
-	PIXEL_PHONE_ENV: z.enum(ENVIRONMENTS).default("local"),
-	PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+// These settings can be applied to a hosted app without passing any credentials
+// or infrastructure settings on the Azure CLI command line.
+const hostedSettings = {
 	LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
-	PIXEL_PHONE_VERSION: text.default("dev"),
-	PIXEL_PHONE_GIT_SHA: text.optional(),
 
 	// How long after a call arrives someone may still accept it (ADR 0004).
 	ACCEPT_WINDOW_SECONDS: z.coerce.number().int().min(5).max(120).default(15),
@@ -32,6 +30,28 @@ const schema = z.object({
 		.url({ protocol: /^https?$/ })
 		.default("https://spacestate.pixelbar.nl/api/v1/state"),
 
+	HOME_ASSISTANT_URL: z.url({ protocol: /^https?$/ }).optional(),
+	HOME_ASSISTANT_RINGING_ENTITY: z
+		.string()
+		.regex(/^input_boolean\.[a-z0-9_]+$/, { error: "must be an input_boolean entity ID" })
+		.optional(),
+
+	SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
+	// Recording blobs in MEDIA_CONTAINER (ADR 0008). MP3 or WAV.
+	RECORDING_ACCEPTED: recordingName.default("accepted.mp3"),
+	RECORDING_CLOSED: recordingName.optional(),
+};
+
+export const HOSTED_SETTINGS = Object.keys(hostedSettings);
+
+const schema = z.object({
+	PIXEL_PHONE_ENV: z.enum(ENVIRONMENTS).default("local"),
+	PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+	PIXEL_PHONE_VERSION: text.default("dev"),
+	PIXEL_PHONE_GIT_SHA: text.optional(),
+
+	...hostedSettings,
+
 	// Telnyx Call Control (secrets: telnyx-api-key, telnyx-public-key)
 	TELNYX_API_KEY: text.optional(),
 	TELNYX_PUBLIC_KEY: text.optional(),
@@ -39,19 +59,13 @@ const schema = z.object({
 	TELNYX_API_URL: z.url({ protocol: /^https?$/ }).optional(),
 
 	// Home Assistant (secret: home-assistant-token)
-	HOME_ASSISTANT_URL: z.url({ protocol: /^https?$/ }).optional(),
 	HOME_ASSISTANT_TOKEN: text.optional(),
-	HOME_ASSISTANT_RINGING_ENTITY: z
-		.string()
-		.regex(/^input_boolean\.[a-z0-9_]+$/, { error: "must be an input_boolean entity ID" })
-		.optional(),
 
 	// The accept API's callers (secret: api-keys-yaml)
 	API_KEYS_YAML: text.optional(),
 
 	// Sentry (secret: sentry-dsn)
 	SENTRY_DSN: z.url().optional(),
-	SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
 
 	// Azure, set by Terraform on the Container App
 	AZURE_CLIENT_ID: text.optional(),
@@ -61,9 +75,6 @@ const schema = z.object({
 	AZURE_STORAGE_CONNECTION_STRING: text.optional(),
 	PHONE_EVENTS_QUEUE: text.default("phone-events"),
 	MEDIA_CONTAINER: text.default("media"),
-	// Recording blobs in MEDIA_CONTAINER (ADR 0008). MP3 or WAV.
-	RECORDING_ACCEPTED: recordingName.default("accepted.mp3"),
-	RECORDING_CLOSED: recordingName.optional(),
 });
 
 type Env = z.infer<typeof schema>;
@@ -146,8 +157,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 	const problems: string[] = [];
 
 	const telnyx = allOrNone(data, ["TELNYX_API_KEY", "TELNYX_PUBLIC_KEY"], problems);
-	// The URL and token switch Home Assistant on. The entity may be set on its own:
-	// Terraform always pins dev's to the _dev helper, before Home Assistant is set up.
+	// The URL and token switch Home Assistant on. The entity may be set on its own.
 	const homeAssistant = allOrNone(data, ["HOME_ASSISTANT_URL", "HOME_ASSISTANT_TOKEN"], problems);
 	if (homeAssistant && data.HOME_ASSISTANT_RINGING_ENTITY === undefined) {
 		problems.push(

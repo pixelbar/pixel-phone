@@ -32,9 +32,18 @@ check:
   - "Dockerfile"
   - ".env.example"
   # Tests check these docs against the code.
+  - "docs/architecture.md"
   - "docs/events.md"
   - "docs/events.schema.json"
   - "docs/openapi.yaml"
+  - "docs/runbook.md"
+  # Config tests read the manifest, env stacks and the module's env wiring.
+  - "infra/secrets.manifest.yaml"
+  - "infra/envs/*/*.tf"
+  - "infra/envs/*/*.example.tfvars"
+  - "infra/envs/*/backend.azurerm.example.hcl"
+  - "infra/modules/pixel-phone/locals.tf"
+  - "infra/modules/pixel-phone/variables.tf"
   - "media/**"
   # Fail closed: a workflow or filter change still runs just check.
   - ".github/workflows/**"
@@ -70,10 +79,11 @@ docs:
   - ".github/workflows/docs.yml"
   - ".github/path-filters.yml"
 
-# Markdown under infra/ does not change the stack.
+# Infra docs and the app's secrets manifest are independent of Terraform.
 terraform:
   - "infra/**"
   - "!infra/**/*.md"
+  - "!infra/secrets.manifest.yaml"
   - "justfile"
   - ".github/workflows/terraform.yml"
   - ".github/path-filters.yml"
@@ -82,3 +92,4 @@ terraform:
 stack:
   - "infra/**"
   - "!infra/**/*.md"
+  - "!infra/secrets.manifest.yaml"

@@ -16,7 +16,7 @@ The Container App is created from `ghcr.io/pixelbar/pixel-phone:main`. After tha
 
 The whole order of setting prod up is in [Setting up from nothing](../../../docs/setup.md#5-prod).
 
-prod rings the real siren's helper, `input_boolean.pixel_phone_ringing`, and its Key Vault has purge protection.
+Set `HOME_ASSISTANT_RINGING_ENTITY=input_boolean.pixel_phone_ringing` in `.env.prod` when connecting prod to Home Assistant. Apply the app settings with `just config-push prod`. The Key Vault has purge protection.
 
 ## `phone.pixelbar.nl`
 

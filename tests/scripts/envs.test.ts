@@ -27,11 +27,10 @@ describe("envs", () => {
 		}
 	});
 
-	it("rings the real siren only from prod", () => {
+	it("protects only the prod vault from purging", () => {
 		const dev = readFileSync("infra/envs/dev/main.tf", "utf8");
 		const prod = readFileSync("infra/envs/prod/main.tf", "utf8");
-		expect(dev).toMatch(/home_assistant_ringing_entity = "input_boolean\.pixel_phone_ringing_dev"/);
-		expect(prod).toMatch(/home_assistant_ringing_entity = "input_boolean\.pixel_phone_ringing"/);
+		expect(dev).toMatch(/purge_protection_enabled = false/);
 		expect(prod).toMatch(/purge_protection_enabled = true/);
 	});
 });

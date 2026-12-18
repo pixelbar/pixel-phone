@@ -160,6 +160,26 @@ describe(FILTERS, () => {
 		expect(matchesFilter(stack, "justfile")).toBe(false);
 	});
 
+	it("runs app config tests when any of their configuration inputs change", () => {
+		const { check = [], stack = [], terraform = [] } = filters();
+		for (const file of [
+			".env.example",
+			"docs/architecture.md",
+			"docs/runbook.md",
+			"infra/secrets.manifest.yaml",
+			"infra/envs/dev/main.tf",
+			"infra/envs/dev/variables.tf",
+			"infra/envs/dev/terraform.example.tfvars",
+			"infra/envs/prod/backend.azurerm.example.hcl",
+			"infra/modules/pixel-phone/locals.tf",
+			"infra/modules/pixel-phone/variables.tf",
+		]) {
+			expect(matchesFilter(check, file), file).toBe(true);
+		}
+		expect(matchesFilter(terraform, "infra/secrets.manifest.yaml")).toBe(false);
+		expect(matchesFilter(stack, "infra/secrets.manifest.yaml")).toBe(false);
+	});
+
 	it("puts everything the Dockerfile copies from the repository in `image`", () => {
 		const image = filters().image ?? [];
 		const copies = read("Dockerfile")

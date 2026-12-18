@@ -3,7 +3,7 @@ name: Terraform
 # Only when the stack, this workflow, the filter file, or the just recipe could
 # change the result. A feature PR that never touches those should not download
 # Terraform. Azure plans run only when Terraform files under infra/ changed
-# (markdown does not count). Skipped plan jobs never start, so they never wait
+# (the app secrets manifest and Markdown are excluded). Skipped plan jobs never start, so they never wait
 # on an Environment. This workflow does not apply.
 #
 # Only dev is planned here. GitHub Environment prod has a required reviewer and
@@ -14,7 +14,8 @@ on:
   pull_request:
     # Positive patterns of the `terraform` list in .github/path-filters.yml
     # (tests/scripts/path-filters.test.ts keeps these in step). infra/** includes
-    # markdown so the workflow still starts; the inner filter then skips.
+    # Markdown and the app secrets manifest so the workflow still starts.
+    # The inner filter skips both Terraform jobs for those files.
     paths:
       - "infra/**"
       - "justfile"
